@@ -216,6 +216,36 @@ def test_tickflow_partial_and_network_failures_share_the_same_three_attempts():
     assert client.klines.batch.call_count == 3
 
 
+def test_tickflow_unknown_listing_date_early_window_is_not_missing(monkeypatch):
+    """上市日未知的标的在早期窗口无行情属正常，不能中断整轮回填。
+
+    回归：301639.SZ 的 IPO 查询返回 LISTING_DATE=None，回填请求起点为
+    2024-01-01。它在前两个 364 天窗口没有数据（尚未上市），旧实现将其当作
+    致命缺失，导致整个回填和日常选股都失败。
+    """
+    monkeypatch.setattr(
+        "sequoia_x.data.providers.tickflow.wait_for_provider", lambda _: None
+    )
+    unknown = Instrument("301639", "SZ", "新股")  # listed_on 未知
+    client = Mock()
+
+    def reply(symbols, **params):
+        # 仅在最后一个窗口（覆盖 2026-12）返回行情，时间戳落在请求窗口内。
+        if params["end_time"] < SHANGHAI_MIDNIGHT:
+            return {}
+        bar = compact_bar()
+        bar["timestamp"] = [params["start_time"]]
+        return {symbol: bar for symbol in symbols}
+
+    client.klines.batch.side_effect = reply
+    provider = TickFlowProvider(client=client)
+    batches = provider.iter_daily_bars(
+        [BarRequest(unknown, date(2024, 1, 1))], date(2026, 12, 17)
+    )
+    rows = [row for batch in batches for row in batch]
+    assert [row.symbol for row in rows] == ["301639"]
+
+
 def test_tickflow_does_not_advance_past_omitted_stock_in_historical_window():
     client = Mock()
 

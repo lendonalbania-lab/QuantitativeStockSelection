@@ -244,9 +244,17 @@ class TickFlowProvider:
                 return
         if has_next:
             # Advancing the SQLite checkpoint would permanently skip these missing ranges.
-            raise ProviderRetriesExhausted(
-                f"TickFlow {start} 至 {end} 历史行情缺失：{', '.join(pending)}"
-            )
+            # 上市日期未知的标的（如尚未IPO或数据源暂无上市日）在 start_date 之前的窗口
+            # 本就没有行情，属于正常现象，不能当作缺失而中断整轮回填；它们的请求起点
+            # 会在 _requests 中按确认的上市日收敛。仅上市日已知的标的缺失才算异常。
+            unresolved = [
+                ticker for ticker in pending
+                if stocks[ticker].instrument.listed_on is not None
+            ]
+            if unresolved:
+                raise ProviderRetriesExhausted(
+                    f"TickFlow {start} 至 {end} 历史行情缺失：{', '.join(unresolved)}"
+                )
 
     def _bars(
         self, requests: list[BarRequest], end_date: date, adjust: str

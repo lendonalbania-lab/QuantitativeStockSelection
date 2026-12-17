@@ -15,9 +15,12 @@ class BaseStrategy(ABC):
         webhook_key: 策略对应的钉钉机器人 webhook 标识，用于路由到不同机器人。
             默认为 'default'，将使用 Settings.dingtalk_webhook_url。
             子类可覆盖此属性以路由到专属机器人，例如 'ma_volume'。
+        display_name: 策略中文显示名，用于钉钉播报标题、正文与日志。
+            默认为空，主程序会安全回退到英文类名，新增策略无需强制配置。
     """
 
     webhook_key: str = "default"
+    display_name: str = ""
 
     def __init__(self, engine: DataEngine, settings: Settings) -> None:
         """

@@ -23,6 +23,7 @@ class PrivatePlacementStrategy(BaseStrategy):
     """
 
     webhook_key: str = "private_placement"
+    display_name: str = "定增公告"
     _LOOKBACK_DAYS: int = 7  # 回看天数，覆盖一周内的新公告
 
     def __init__(self, engine: DataEngine | None, settings: Settings) -> None:

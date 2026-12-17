@@ -78,15 +78,17 @@ Sequoia-X V2 是面向 A 股市场的量化选股系统，基于现代 Python �
 
 ## 内置策略 | Strategies
 
-| 策略 | 说明 |
-|---|---|
-| **TurtleTrade** | 海龟突破：20日新高 + 成交额过亿 + 阳线防诱多，按流通市值排序 |
-| **MaVolume** | 均线+放量突破 |
-| **HighTightFlag** | 高而窄的旗形整理突破 |
-| **LimitUpShakeout** | 涨停洗盘回踩确认 |
-| **UptrendLimitDown** | 上升趋势中的跌停反包 |
-| **RpsBreakout** | 欧奈尔 RPS 相对强度突破 |
-| **PrivatePlacement** | 定向增发公告监控，使用 AkShare |
+播报中的「策略」字段显示中文名（由各策略的 `display_name` 决定），下表同时列出中文播报名与英文类名：
+
+| 播报名称 | 英文类名 | 说明 |
+|---|---|---|
+| **海龟交易** | TurtleTradeStrategy | 海龟突破：20日新高 + 成交额过亿 + 阳线防诱多，按流通市值排序 |
+| **均线放量金叉** | MaVolumeStrategy | 均线+放量突破 |
+| **高旗形整理** | HighTightFlagStrategy | 高而窄的旗形整理突破 |
+| **涨停洗盘** | LimitUpShakeoutStrategy | 涨停洗盘回踩确认 |
+| **上升趋势跌停** | UptrendLimitDownStrategy | 上升趋势中的跌停反包 |
+| **RPS动量突破** | RpsBreakoutStrategy | 欧奈尔 RPS 相对强度突破 |
+| **定增公告** | PrivatePlacementStrategy | 定向增发公告监控，使用 AkShare |
 
 ---
 

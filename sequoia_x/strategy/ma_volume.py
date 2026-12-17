@@ -20,6 +20,7 @@ class MaVolumeStrategy(BaseStrategy):
     """
 
     webhook_key: str = "ma_volume"
+    display_name: str = "均线放量金叉"
 
     def run(self) -> list[str]:
         """

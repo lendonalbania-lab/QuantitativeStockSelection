@@ -26,7 +26,8 @@ logger = get_logger(__name__)
 
 def _notify(strategy: BaseStrategy, notifier: DingTalkNotifier) -> bool | None:
     """运行策略并推送结果。返回 None 表示无选股、无需推送。"""
-    name = type(strategy).__name__
+    # 优先展示策略中文名；新增策略未配置 display_name 时安全回退到英文类名。
+    name = getattr(strategy, "display_name", "") or type(strategy).__name__
     selected = strategy.run()
     logger.info("%s 选出 %d 只股票", name, len(selected))
     if not selected:
