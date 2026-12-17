@@ -1,0 +1,127 @@
+name: 每日选股与钉钉推送
+
+on:
+  schedule:
+    # GitHub Actions 使用 UTC；11:15 UTC = 北京时间 19:15，周一至周五
+    - cron: "15 11 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "运行模式"
+        type: choice
+        default: daily
+        options:
+          - daily
+          - backfill
+          - sync-only
+      data_provider:
+        description: "行情源（仅 backfill / sync-only 生效，留空则用仓库变量）"
+        type: choice
+        default: ""
+        options:
+          - ""
+          - tickflow
+          - baostock
+          - akshare
+          - tushare
+
+# 同一时间只允许一个实例，避免两次运行同时写 SQLite
+concurrency:
+  group: sequoia-x-daily
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Shanghai
+  PYTHONUNBUFFERED: "1"
+  UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
+  UV_PYTHON: "3.12"
+  # 仓库变量（Settings > Variables）可覆盖；未设置时用默认值
+  DATA_PROVIDER: ${{ vars.DATA_PROVIDER || 'tickflow' }}
+  DATA_PROVIDER_FALLBACKS: ${{ vars.DATA_PROVIDER_FALLBACKS || '[]' }}
+  START_DATE: ${{ vars.START_DATE || '2024-01-01' }}
+  # 仓库密钥（Settings > Secrets and variables > Actions）
+  DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
+  DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+  TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
+  STRATEGY_WEBHOOK_MA_VOLUME: ${{ secrets.STRATEGY_WEBHOOK_MA_VOLUME }}
+  STRATEGY_WEBHOOK_TURTLE: ${{ secrets.STRATEGY_WEBHOOK_TURTLE }}
+  STRATEGY_WEBHOOK_FLAG: ${{ secrets.STRATEGY_WEBHOOK_FLAG }}
+  STRATEGY_WEBHOOK_SHAKEOUT: ${{ secrets.STRATEGY_WEBHOOK_SHAKEOUT }}
+  STRATEGY_WEBHOOK_LIMIT_DOWN: ${{ secrets.STRATEGY_WEBHOOK_LIMIT_DOWN }}
+  STRATEGY_WEBHOOK_RPS: ${{ secrets.STRATEGY_WEBHOOK_RPS }}
+  STRATEGY_WEBHOOK_PRIVATE_PLACEMENT: ${{ secrets.STRATEGY_WEBHOOK_PRIVATE_PLACEMENT }}
+  STRATEGY_SECRET_MA_VOLUME: ${{ secrets.STRATEGY_SECRET_MA_VOLUME }}
+  STRATEGY_SECRET_TURTLE: ${{ secrets.STRATEGY_SECRET_TURTLE }}
+  STRATEGY_SECRET_FLAG: ${{ secrets.STRATEGY_SECRET_FLAG }}
+  STRATEGY_SECRET_SHAKEOUT: ${{ secrets.STRATEGY_SECRET_SHAKEOUT }}
+  STRATEGY_SECRET_LIMIT_DOWN: ${{ secrets.STRATEGY_SECRET_LIMIT_DOWN }}
+  STRATEGY_SECRET_RPS: ${{ secrets.STRATEGY_SECRET_RPS }}
+  STRATEGY_SECRET_PRIVATE_PLACEMENT: ${{ secrets.STRATEGY_SECRET_PRIVATE_PLACEMENT }}
+
+jobs:
+  screen:
+    name: 收盘后选股
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: 安装依赖
+        run: uv sync --locked --no-dev
+
+      - name: 恢复行情数据库缓存
+        id: database
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: sequoia-v3-${{ github.ref_name }}-${{ env.START_DATE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            sequoia-v3-${{ github.ref_name }}-${{ env.START_DATE }}-
+
+      - name: 缓存冷启动检查
+        if: steps.database.outputs.cache-hit != 'true'
+        run: |
+          echo "::notice::未命中历史缓存，首次运行将增量回填 $START_DATE 起的行情，耗时可能较长。"
+          echo "如为全新部署且回源慢，可先用 workflow_dispatch 的 backfill 模式单独初始化数据库。"
+
+      - name: 更新历史、执行任务并推送
+        env:
+          RUN_MODE: ${{ inputs.mode || 'daily' }}
+          RUN_PROVIDER: ${{ inputs.data_provider }}
+        run: uv run --no-sync python -m scripts.actions_run --mode "$RUN_MODE" --provider "$RUN_PROVIDER"
+
+      - name: 保存行情数据库缓存
+        # 用 always() 保留已成功落盘的增量数据：即使本次推送失败，也不必下次重拉。
+        # key 含 run_id，每次都是新条目，不会覆盖上一次可用的缓存。
+        if: always() && steps.database.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: sequoia-v3-${{ github.ref_name }}-${{ env.START_DATE }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: 失败告警到钉钉
+        # 不依赖已同步的虚拟环境：依赖安装失败时本脚本仍可用 Python 标准库发出告警。
+        if: failure()
+        env:
+          ALERT_TEXT: >-
+            任务失败，请查看 ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/dingtalk_alert.py --title "Sequoia-X 运行失败" --text "$ALERT_TEXT"
+
+      - name: 上传数据库快照
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sequoia-data-${{ github.run_number }}-${{ github.run_attempt }}
+          path: data
+          if-no-files-found: ignore
+          retention-days: 7
